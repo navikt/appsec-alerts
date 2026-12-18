@@ -1,3 +1,3 @@
 # appsec-alerts
 
-All of our PrometheusRules in one place.
+All our PrometheusRules that are not app-specific in one place.
