@@ -1,0 +1,97 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tpt-data-collector-alerts
+  namespace: appsec
+  labels:
+    team: appsec
+spec:
+  groups:
+    - name: 
+      rules:
+        - alert: FunkyRequests
+          expr: |
+            (
+              sum(rate(ktor_http_server_requests_seconds_count{app="tpt-data-collector", namespace="appsec", status=~"4.."}[5m]))
+              /
+              sum(rate(ktor_http_server_requests_seconds_count{app="tpt-data-collector", namespace="appsec"}[5m]))
+            ) > 0.05
+            and
+            sum(rate(ktor_http_server_requests_seconds_count{app="tpt-data-collector", namespace="appsec"}[5m])) > 0.01
+          for: 10m
+          labels:
+            namespace: appsec
+            severity: warning
+          annotations:
+            summary: "Increase in 4xx-replies"
+            consequence: "Apps need to handle unauthorized or malformed requests."
+            action: "Check logs in Loki: `{namespace=\"appsec\"} |= \"ERROR\"`"
+        - alert: InstanceDown
+          annotations:
+            action: '`kubectl describe pod -l app={{ $labels.deployment}}` -> `kubectl logs -l app={{ $labels.deployment}}`'
+            consequence: '*{{ $labels.deployment }}* is down'
+          expr: kube_deployment_status_replicas_available{namespace="appsec"} < 1
+          for: 15m
+          labels:
+            namespace: appsec
+            severity: critical
+        - alert: LogsErrorRate
+          annotations:
+            action: '`kubectl logs -l app={{ $labels.app}}`'
+            consequence: '*{{ $labels.app }}* is logging more than 5% errors'
+          expr: |-
+            100 * sum by (app, namespace) (
+                avg_over_time(rate(log_messages_errors{level="Error", namespace="appsec"}[5m])[10m:])
+            ) / sum by (app, namespace) (
+                avg_over_time(rate(log_messages_total{namespace="appsec"}[5m])[10m:])
+            ) > 5
+          for: 5m
+          labels:
+            namespace: appsec
+            severity: warning
+        - alert: CrashLoopBackoff
+          annotations:
+            action: Investigate why the application is crashing
+            consequence: '*{{ $labels.container }}* is in CrashLoopBackoff'
+          expr: |-
+            sum(
+              changes(
+                kube_pod_container_status_restarts_total{namespace="appsec"}[5m]
+              )
+            ) by (container, namespace) > 0
+          for: 5m
+          labels:
+            namespace: appsec
+            severity: warning
+        - alert: OOMKilled
+          annotations:
+            action: Investigate the cause.
+            consequence: 'Application *{{ $labels.container }}* was OOMKilled by Kubernetes. Pod: {{ $labels.pod }}'
+          expr: |-
+            (
+              kube_pod_container_status_last_terminated_reason{
+                namespace="appsec",
+                reason="OOMKilled"
+              } == 1
+            ) and on (namespace, pod, container) (
+              increase(
+                kube_pod_container_status_restarts_total{namespace="appsec"}[5m]
+              ) > 0
+            )
+          for: 1m
+          labels:
+            namespace: appsec
+            severity: warning
+        - alert: NaisjobDown
+          annotations:
+            action: '`Find the failing job in Nais Console or Grafana (https://grafana.nav.cloud.nais.io/goto/bfo7a7pyeodfkd?orgId=1)`'
+            summary: NaisJob ({{ $labels.job_name }}) failing in namespace appsec.
+          expr: kube_job_failed{namespace="appsec"} > 0 unless on (namespace, job_name) kube_job_failed{namespace="appsec"} offset 10m > 0
+          for: 2m
+          labels:
+            namespace: appsec
+            severity: critical
+        
+
+
+
