@@ -24,7 +24,7 @@ spec:
             severity: warning
           annotations:
             summary: "Increase in 4xx-replies"
-            consequence: "Apps need to handle unauthorized or malformed requests."
+            consequence: "None, hopefully 🤞."
             action: "Check logs in Loki: `{namespace=\"appsec\"} |= \"ERROR\"`"
         - alert: InstanceDown
           annotations:
